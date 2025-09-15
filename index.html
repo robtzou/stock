@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stock Dashboard</title>
+    <!-- Tailwind CSS via CDN -->
+    <link
+      href="https://cdn.jsdelivr.net/npm/tailwindcss@3.3.3/dist/tailwind.min.css"
+      rel="stylesheet"
+    />
+    <style>
+      /* Custom spinner styles */
+      .spinner {
+        border: 4px solid rgba(0, 0, 0, 0.1);
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border-left-color: #6366f1;
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+    </style>
+  </head>
+  <body class="bg-gray-100 min-h-screen flex items-center justify-center py-8">
+    <div id="root" class="container mx-auto px-4"></div>
+    <!-- React and ReactDOM via CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <!-- Babel for JSX transformation in the browser -->
+    <script crossorigin src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+    <script type="text/babel">
+      const { useState, useEffect } = React;
+
+      /**
+       * Fetch the latest stock quote from Alpha Vantage.
+       * Falls back to an object containing an error message if the fetch fails.
+       *
+       * @param {string} symbol - The stock ticker symbol to fetch.
+       * @param {string} apiKey - Alpha Vantage API key provided by the user.
+       * @returns {Promise<{symbol: string, price: number, changePercent: number, lastUpdate: string, error?: string}>}
+       */
+      async function fetchStockQuote(symbol, apiKey) {
+        const url = `https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=${symbol}&apikey=${apiKey}`;
+        try {
+          const response = await fetch(url);
+          if (!response.ok) {
+            throw new Error(`Network response was not ok: ${response.statusText}`);
+          }
+          const data = await response.json();
+          const quote = data["Global Quote"];
+          if (!quote || Object.keys(quote).length === 0) {
+            return {
+              symbol,
+              price: NaN,
+              changePercent: NaN,
+              lastUpdate: '',
+              error: 'No data available for this symbol.',
+            };
+          }
+          const price = parseFloat(quote["05. price"]);
+          const changePercent = parseFloat(quote["10. change percent"].replace('%', ''));
+          const lastUpdate = new Date().toLocaleString();
+          return { symbol, price, changePercent, lastUpdate };
+        } catch (error) {
+          return {
+            symbol,
+            price: NaN,
+            changePercent: NaN,
+            lastUpdate: '',
+            error: error.message || 'Failed to fetch data.',
+          };
+        }
+      }
+
+      /**
+       * Main App component for the stock dashboard.
+       */
+      function App() {
+        const [stocks, setStocks] = useState([
+          'AAPL',
+          'MSFT',
+          'GOOGL',
+          'AMZN',
+          'TSLA',
+        ]);
+        const [quotes, setQuotes] = useState([]);
+        const [loading, setLoading] = useState(false);
+        const [errorMessage, setErrorMessage] = useState('');
+        const [apiKey, setApiKey] = useState('');
+        const [newSymbol, setNewSymbol] = useState('');
+        const [sortField, setSortField] = useState('symbol');
+        const [sortAscending, setSortAscending] = useState(true);
+
+        // Fetch data whenever the stock list or API key changes
+        useEffect(() => {
+          if (!apiKey) {
+            setQuotes([]);
+            setErrorMessage('Please enter your Alpha Vantage API key to fetch data.');
+            return;
+          }
+          setLoading(true);
+          setErrorMessage('');
+          Promise.all(stocks.map((symbol) => fetchStockQuote(symbol, apiKey)))
+            .then((results) => {
+              setQuotes(results);
+              setLoading(false);
+            })
+            .catch((err) => {
+              setErrorMessage(err.message);
+              setLoading(false);
+            });
+        }, [stocks, apiKey]);
+
+        // Add a new stock symbol to the list
+        const addSymbol = () => {
+          const trimmed = newSymbol.trim().toUpperCase();
+          if (!trimmed) return;
+          if (stocks.includes(trimmed)) {
+            setErrorMessage(`Symbol ${trimmed} is already in the list.`);
+            return;
+          }
+          setStocks([...stocks, trimmed]);
+          setNewSymbol('');
+        };
+
+        // Sort the quotes based on the selected field and order
+        const sortedQuotes = [...quotes].sort((a, b) => {
+          let valA = a[sortField];
+          let valB = b[sortField];
+          if (valA === undefined) valA = 0;
+          if (valB === undefined) valB = 0;
+          if (typeof valA === 'string') valA = valA.toUpperCase();
+          if (typeof valB === 'string') valB = valB.toUpperCase();
+          if (valA < valB) return sortAscending ? -1 : 1;
+          if (valA > valB) return sortAscending ? 1 : -1;
+          return 0;
+        });
+
+        return (
+          <div className="max-w-4xl mx-auto bg-white shadow-md rounded-lg p-6">
+            <h1 className="text-2xl font-bold mb-4 text-center">Stock Price Dashboard</h1>
+            <div className="flex flex-col sm:flex-row sm:items-end sm:space-x-4 mb-6">
+              <div className="flex-1 mb-4 sm:mb-0">
+                <label className="block text-sm font-medium mb-1">Alpha Vantage API Key</label>
+                <input
+                  type="text"
+                  placeholder="Enter your API key"
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value.trim())}
+                  className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring focus:ring-indigo-200"
+                />
+              </div>
+              <div className="flex-1 mb-4 sm:mb-0">
+                <label className="block text-sm font-medium mb-1">Add Stock Symbol</label>
+                <div className="flex">
+                  <input
+                    type="text"
+                    placeholder="e.g. NFLX"
+                    value={newSymbol}
+                    onChange={(e) => setNewSymbol(e.target.value)}
+                    className="flex-grow px-3 py-2 border border-gray-300 rounded-l-md focus:outline-none focus:ring focus:ring-indigo-200"
+                  />
+                  <button
+                    onClick={addSymbol}
+                    className="px-4 py-2 bg-indigo-600 text-white rounded-r-md hover:bg-indigo-700 focus:outline-none"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
+            </div>
+            {errorMessage && (
+              <div className="bg-red-100 text-red-700 p-2 mb-4 rounded-md">
+                {errorMessage}
+              </div>
+            )}
+            {loading ? (
+              <div className="flex justify-center items-center h-32">
+                <div className="spinner"></div>
+                <span className="ml-2">Loading data...</span>
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      <th
+                        className="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
+                        onClick={() => {
+                          setSortField('symbol');
+                          setSortAscending(sortField === 'symbol' ? !sortAscending : true);
+                        }}
+                      >
+                        Symbol {sortField === 'symbol' ? (sortAscending ? '▲' : '▼') : ''}
+                      </th>
+                      <th
+                        className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
+                        onClick={() => {
+                          setSortField('price');
+                          setSortAscending(sortField === 'price' ? !sortAscending : true);
+                        }}
+                      >
+                        Price {sortField === 'price' ? (sortAscending ? '▲' : '▼') : ''}
+                      </th>
+                        <th
+                        className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer"
+                        onClick={() => {
+                          setSortField('changePercent');
+                          setSortAscending(sortField === 'changePercent' ? !sortAscending : true);
+                        }}
+                      >
+                        Change % {sortField === 'changePercent' ? (sortAscending ? '▲' : '▼') : ''}
+                      </th>
+                      <th className="px-4 py-2 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Last Update
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-200">
+                    {sortedQuotes.map((quote) => (
+                      <tr key={quote.symbol} className="hover:bg-gray-50">
+                        <td className="px-4 py-2 whitespace-nowrap font-semibold">
+                          {quote.symbol}
+                          {quote.error && (
+                            <span className="ml-2 text-xs text-red-500">(Error)</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-2 whitespace-nowrap text-right">
+                          {Number.isNaN(quote.price) ? 'N/A' : quote.price.toFixed(2)}
+                        </td>
+                        <td className="px-4 py-2 whitespace-nowrap text-right">
+                          {Number.isNaN(quote.changePercent) ? 'N/A' : quote.changePercent.toFixed(2) + '%'}
+                        </td>
+                        <td className="px-4 py-2 whitespace-nowrap text-right">
+                          {quote.lastUpdate || '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <p className="text-xs text-gray-500 mt-4">
+              Data provided by <a href="https://www.alphavantage.co" className="text-indigo-600 hover:underline" target="_blank" rel="noopener noreferrer">Alpha Vantage</a>. Remember to abide by their API usage policies.
+            </p>
+          </div>
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    </script>
+  </body>
+</html>
